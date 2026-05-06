@@ -1,0 +1,41 @@
+# ── dataset & large artefacts ──────────────────────────────────────────────
+data/*
+!data/.gitkeep
+
+# ── Terrier inverted indexes ────────────────────────────────────────────────
+indexes/*
+!indexes/.gitkeep
+
+# ── FAISS index ─────────────────────────────────────────────────────────────
+indexes/faiss_index.bin
+
+# ── model / HuggingFace caches ──────────────────────────────────────────────
+.cache/
+~/.cache/huggingface/
+~/.pyterrier/
+*.bin
+*.pt
+*.ckpt
+
+# ── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# ── virtual environments ────────────────────────────────────────────────────
+.venv/
+venv/
+env/
+
+# ── OS / editor noise ───────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

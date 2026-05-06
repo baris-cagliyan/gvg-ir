@@ -1,0 +1,14 @@
+RM3 Expanded Query Examples
+==================================================
+
+QID   : PLAIN-12
+Before: Exploiting Autophagy to Live Longer
+After : applypipeline:off vacuol^0.034520846 licoric^0.103562541 compon^0.035362091 longer^0.125000000 lncap^0.051781271 bcl^0.034520846 pathwai^0.034877315 exploit^0.125000000 la^0.034520846 live^0.125000000 prostat^0.034520846 autophagi^0.226812631 apoptosi^0.034520846
+
+QID   : PLAIN-2
+Before: Do Cholesterol Statin Drugs Cause Breast Cancer?
+After : applypipeline:off death^0.023783477 surviv^0.026352141 diagnosi^0.037688076 caus^0.083333336 user^0.031262189 mortal^0.044997852 statin^0.199598819 cholesterol^0.083333336 depend^0.026342267 cancer^0.083333336 cohort^0.045040030 drug^0.083333336 diagnost^0.028930234 breast^0.202671573
+
+QID   : PLAIN-23
+Before: How to Reduce Exposure to Alkylphenols Through Your Diet
+After : applypipeline:off allerg^0.044108868 ng^0.052657858 alkylphenol^0.213939130 reduc^0.125000000 phthalat^0.035763841 estrogen^0.052090742 locat^0.035624567 exposur^0.125000000 precipit^0.035624567 compound^0.079302944 op^0.032303505 nonylphenol^0.043583982 diet^0.125000000

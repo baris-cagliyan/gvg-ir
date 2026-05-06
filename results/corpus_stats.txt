@@ -1,0 +1,13 @@
+NFCorpus Statistics
+========================================
+Documents          : 3,633
+Queries            : 323
+Avg document length: 221.0 words
+Min document length: 13
+Max document length: 1460
+Total tokens       : 802,816
+Vocabulary size    : 64,582
+
+Relevance judgment distribution:
+  label 1: 11,758 judgments
+  label 2: 576 judgments

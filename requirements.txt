@@ -1,0 +1,10 @@
+python-terrier
+ir-datasets
+sentence-transformers
+faiss-cpu
+transformers
+torch
+pandas
+numpy
+matplotlib
+seaborn
