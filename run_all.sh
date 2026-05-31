@@ -50,7 +50,7 @@ run_step() {
 run_step 1 src/dataset.py
 run_step 2 src/indexing.py
 run_step 3 src/retrieval.py
-run_step 4 src/dense_retrieval.py
+run_step 4 src/dense_retrieval.py --similarity cosine
 run_step 5 src/evaluation.py
 run_step 6 src/analysis.py
 

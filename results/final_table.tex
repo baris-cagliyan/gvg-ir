@@ -8,9 +8,9 @@ System & Description & MAP & NDCG@10 \\
 \midrule
 S1 & BM25 (no preprocessing) & 0.1361 & 0.2913 \\
 S2 & BM25 + Stemming + Stopwords & 0.1483 & 0.3211 \\
-S3 & S2 + RM3 Query Expansion & \textbf{0.1759} & \textbf{0.3431} \\
-S4 & S3 + Cross-Encoder Re-ranking (top-100) & 0.1224 & 0.2584 \\
-S5 & Dense Bi-encoder + FAISS & 0.1136 & 0.2517 \\
+S3 & S2 + RM3 Query Expansion & \textbf{0.1761} & 0.3434 \\
+S4 & S3 + Cross-Encoder Re-ranking (top-100) & 0.1645 & \textbf{0.3454} \\
+S5 & Dense Bi-encoder + FAISS & 0.1482 & 0.3120 \\
 \bottomrule
 \end{tabular}
 \end{table}

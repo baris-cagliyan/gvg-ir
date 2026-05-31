@@ -20,14 +20,12 @@ sys.path.insert(0, str(ROOT))
 
 import argparse
 
-import numpy as np
 import pandas as pd
 import pyterrier as pt
 from sentence_transformers import CrossEncoder
 
 from src.config import (
     CROSS_ENCODER_MODEL,
-    DATASET_NAME,
     RESULTS_DIR,
     S1_INDEX_DIR,
     S2_INDEX_DIR,
@@ -121,31 +119,29 @@ def save_expanded_query_examples(topics, n: int = 3) -> None:
     print(f"  Saved -> {out}")
 
 
-def build_s4(docs: pd.DataFrame, num_candidates: int = TOP_K_RERANK):
+def build_s4(docs: pd.DataFrame, topics: pd.DataFrame, num_candidates: int = TOP_K_RERANK):
     """S3 top-100 candidates re-ranked by a BERT cross-encoder.
 
-    Fetches the original document text (title + abstract) from the docs
-    DataFrame so the cross-encoder scores full text, not just docnos.
+    The cross-encoder scores each (query, document) pair using the original
+    natural-language query text from `topics`. S3 rewrites the query column
+    with RM3 term weights, so the original query must be looked up separately.
     """
-    # Build a docno -> text lookup (title + abstract, pre-concatenated)
+    original_query: dict[str, str] = {
+        str(row["qid"]): str(row["query"])
+        for _, row in topics.iterrows()
+    }
     doc_lookup: dict[str, str] = {
         row["docno"]: f"{row.get('title', '') or ''} {row.get('text', '') or ''}".strip()
         for _, row in docs.iterrows()
     }
-
-    # Candidate retrieval: S3 truncated to top-100
     s3_candidates = build_s3(num_results=num_candidates)
-
     model = CrossEncoder(CROSS_ENCODER_MODEL)
 
     def rerank(result_df: pd.DataFrame) -> pd.DataFrame:
         reranked_parts = []
         for qid, group in result_df.groupby("qid", sort=False):
-            query_text = group["query"].iloc[0]
-            pairs = [
-                (query_text, doc_lookup.get(docno, ""))
-                for docno in group["docno"]
-            ]
+            query_text = original_query.get(str(qid), group["query"].iloc[0])
+            pairs = [(query_text, doc_lookup.get(docno, "")) for docno in group["docno"]]
             scores = model.predict(pairs, show_progress_bar=False)
             out = group.copy()
             out["score"] = scores
@@ -221,7 +217,7 @@ def main() -> None:
     if "S4" in systems:
         print("\n" + "=" * 50)
         print(f"S4 — S3 top-{TOP_K_RERANK} re-ranked by cross-encoder ({CROSS_ENCODER_MODEL})")
-        run_and_save(build_s4(docs), topics, out / "s4_run.txt", tag="S4-CrossEnc")
+        run_and_save(build_s4(docs, topics), topics, out / "s4_run.txt", tag="S4-CrossEnc")
 
     print("\n" + "=" * 50)
     print("Done. Run files written to results/")

@@ -1,13 +1,16 @@
 """S5: Dense bi-encoder retrieval using sentence-transformers + FAISS.
 
-Pipeline:
-  1. Encode all NFCorpus documents into dense vectors (cached to data/doc_embeddings.npy)
-  2. Build a FAISS flat L2 index (cached to indexes/faiss_index.bin)
-  3. For each query, encode and find top-1000 nearest documents
-  4. Save TREC run file to results/s5_run.txt
+Encodes documents and queries with a sentence-transformer model, builds a
+FAISS index, and retrieves the nearest documents per query. Results are
+written in TREC format.
+
+Cache filenames include the model slug and similarity mode, so switching
+--model or --similarity never silently reuses stale embeddings.
 
 Run:
     python src/dense_retrieval.py
+    python src/dense_retrieval.py --similarity l2
+    python src/dense_retrieval.py --rebuild
 """
 from __future__ import annotations
 
@@ -33,8 +36,27 @@ from src.config import (
 )
 from src.dataset import load_dataset
 
-_EMB_PATH   = DATA_DIR  / "doc_embeddings.npy"
-_FAISS_PATH = INDEX_DIR / "faiss_index.bin"
+
+# ---------------------------------------------------------------------------
+# Cache-path helpers
+# ---------------------------------------------------------------------------
+
+def _model_slug(model_name: str) -> str:
+    """Convert a HuggingFace model ID to a filesystem-safe string."""
+    return model_name.replace("/", "__")
+
+
+def cache_paths(
+    data_dir: Path,
+    index_dir: Path,
+    model_name: str,
+    similarity: str,
+) -> tuple[Path, Path]:
+    """Return (embeddings_path, faiss_index_path) for the given configuration."""
+    slug = f"{_model_slug(model_name)}_{similarity}"
+    emb_path   = data_dir  / f"doc_embeddings_{slug}.npy"
+    faiss_path = index_dir / f"faiss_index_{slug}.bin"
+    return emb_path, faiss_path
 
 
 # ---------------------------------------------------------------------------
@@ -48,14 +70,21 @@ def _doc_texts(docs: pd.DataFrame) -> list[str]:
     ]
 
 
-def encode_documents(docs: pd.DataFrame, model: SentenceTransformer) -> np.ndarray:
-    if _EMB_PATH.exists():
-        print(f"  Loading cached embeddings from {_EMB_PATH}")
-        return np.load(str(_EMB_PATH))
+def encode_documents(
+    docs: pd.DataFrame,
+    model: SentenceTransformer,
+    model_name: str,
+    normalize: bool,
+    emb_path: Path,
+) -> np.ndarray:
+    if emb_path.exists():
+        print(f"  Loading cached embeddings from {emb_path}")
+        return np.load(str(emb_path))
 
     texts = _doc_texts(docs)
     n = len(texts)
-    print(f"  Encoding {n:,} documents with {BI_ENCODER_MODEL} ...")
+    norm_label = "normalised" if normalize else "raw"
+    print(f"  Encoding {n:,} documents with {model_name} ({norm_label}) ...")
 
     batch_size = 64
     embeddings: list[np.ndarray] = []
@@ -63,7 +92,12 @@ def encode_documents(docs: pd.DataFrame, model: SentenceTransformer) -> np.ndarr
 
     for start in range(0, n, batch_size):
         batch = texts[start : start + batch_size]
-        vecs  = model.encode(batch, convert_to_numpy=True, show_progress_bar=False)
+        vecs  = model.encode(
+            batch,
+            convert_to_numpy=True,
+            normalize_embeddings=normalize,
+            show_progress_bar=False,
+        )
         embeddings.append(vecs)
         done = min(start + batch_size, n)
         if done % 500 == 0 or done == n:
@@ -71,16 +105,25 @@ def encode_documents(docs: pd.DataFrame, model: SentenceTransformer) -> np.ndarr
             print(f"    {done:>5}/{n}  ({elapsed:.1f}s elapsed)")
 
     matrix = np.vstack(embeddings).astype("float32")
-    _EMB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    np.save(str(_EMB_PATH), matrix)
-    print(f"  Embeddings saved -> {_EMB_PATH}  shape={matrix.shape}")
+    emb_path.parent.mkdir(parents=True, exist_ok=True)
+    np.save(str(emb_path), matrix)
+    print(f"  Embeddings saved -> {emb_path}  shape={matrix.shape}")
     return matrix
 
 
-def encode_queries(topics: pd.DataFrame, model: SentenceTransformer) -> np.ndarray:
+def encode_queries(
+    topics: pd.DataFrame,
+    model: SentenceTransformer,
+    normalize: bool,
+) -> np.ndarray:
     texts = topics["query"].tolist()
     print(f"  Encoding {len(texts):,} queries ...")
-    vecs = model.encode(texts, convert_to_numpy=True, show_progress_bar=False)
+    vecs = model.encode(
+        texts,
+        convert_to_numpy=True,
+        normalize_embeddings=normalize,
+        show_progress_bar=False,
+    )
     return vecs.astype("float32")
 
 
@@ -88,18 +131,28 @@ def encode_queries(topics: pd.DataFrame, model: SentenceTransformer) -> np.ndarr
 # FAISS index
 # ---------------------------------------------------------------------------
 
-def build_faiss_index(doc_embeddings: np.ndarray) -> faiss.IndexFlatL2:
-    if _FAISS_PATH.exists():
-        print(f"  Loading cached FAISS index from {_FAISS_PATH}")
-        return faiss.read_index(str(_FAISS_PATH))
+def build_faiss_index(
+    doc_embeddings: np.ndarray,
+    similarity: str,
+    faiss_path: Path,
+) -> faiss.Index:
+    if faiss_path.exists():
+        print(f"  Loading cached FAISS index from {faiss_path}")
+        return faiss.read_index(str(faiss_path))
 
     dim = doc_embeddings.shape[1]
-    print(f"  Building FAISS FlatL2 index  (dim={dim}, docs={len(doc_embeddings):,}) ...")
-    index = faiss.IndexFlatL2(dim)
+    if similarity == "cosine":
+        # Cosine similarity = inner product on unit-norm vectors
+        print(f"  Building FAISS FlatIP index  (dim={dim}, docs={len(doc_embeddings):,}) ...")
+        index = faiss.IndexFlatIP(dim)
+    else:
+        print(f"  Building FAISS FlatL2 index  (dim={dim}, docs={len(doc_embeddings):,}) ...")
+        index = faiss.IndexFlatL2(dim)
+
     index.add(doc_embeddings)
-    _FAISS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    faiss.write_index(index, str(_FAISS_PATH))
-    print(f"  FAISS index saved -> {_FAISS_PATH}  ({index.ntotal:,} vectors)")
+    faiss_path.parent.mkdir(parents=True, exist_ok=True)
+    faiss.write_index(index, str(faiss_path))
+    print(f"  FAISS index saved -> {faiss_path}  ({index.ntotal:,} vectors)")
     return index
 
 
@@ -110,29 +163,31 @@ def build_faiss_index(doc_embeddings: np.ndarray) -> faiss.IndexFlatL2:
 def dense_retrieve(
     topics: pd.DataFrame,
     query_embeddings: np.ndarray,
-    doc_index: faiss.IndexFlatL2,
+    doc_index: faiss.Index,
     docnos: list[str],
+    similarity: str,
     top_k: int = TOP_K_RETRIEVE,
 ) -> pd.DataFrame:
-    print(f"  Searching FAISS for top-{top_k} per query ...")
+    print(f"  Searching FAISS ({similarity}) for top-{top_k} per query ...")
     t0 = time.perf_counter()
-    distances, indices = doc_index.search(query_embeddings, top_k)
+    values, indices = doc_index.search(query_embeddings, top_k)
     elapsed = time.perf_counter() - t0
     print(f"  FAISS search done in {elapsed:.2f}s")
 
     rows: list[dict] = []
-    for q_idx, (row, dists, idxs) in enumerate(
-        zip(topics.itertuples(index=False), distances, indices)
-    ):
+    for row, vals, idxs in zip(topics.itertuples(index=False), values, indices):
         qid = str(row.qid)
-        for rank, (dist, doc_idx) in enumerate(zip(dists, idxs), start=1):
+        for rank, (val, doc_idx) in enumerate(zip(vals, idxs), start=1):
             if doc_idx < 0:   # FAISS returns -1 when fewer results exist
                 continue
-            # Convert L2 distance to a score (lower distance = higher score)
+            if similarity == "cosine":
+                score = float(val)          # IP on unit vectors = cosine similarity
+            else:
+                score = float(-val)         # negate L2 distance so higher = better
             rows.append({
                 "qid":   qid,
                 "docno": docnos[doc_idx],
-                "score": float(-dist),   # negate so higher = better
+                "score": score,
                 "rank":  rank,
             })
 
@@ -163,6 +218,8 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument("--model",       default=BI_ENCODER_MODEL,
                    help="HuggingFace sentence-transformers model ID (default: %(default)s)")
+    p.add_argument("--similarity",  default="cosine", choices=["cosine", "l2"],
+                   help="Similarity mode: 'cosine' (normalised IP) or 'l2' (default: cosine)")
     p.add_argument("--data-dir",    type=Path, default=DATA_DIR,
                    help="Directory for cached embeddings (default: %(default)s)")
     p.add_argument("--index-dir",   type=Path, default=INDEX_DIR,
@@ -171,6 +228,10 @@ def parse_args() -> argparse.Namespace:
                    help="Directory for TREC run file (default: %(default)s)")
     p.add_argument("--top-k",       type=int, default=TOP_K_RETRIEVE,
                    help="Number of documents to retrieve per query (default: %(default)s)")
+    p.add_argument("--output",      default="s5_run.txt",
+                   help="Run file name inside --results-dir (default: %(default)s)")
+    p.add_argument("--run-name",    default="S5-Dense",
+                   help="TREC run tag written into the run file (default: %(default)s)")
     p.add_argument("--rebuild",     action="store_true",
                    help="Recompute embeddings and index even if cached files exist")
     return p.parse_args()
@@ -179,13 +240,14 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    global _EMB_PATH, _FAISS_PATH
-    _EMB_PATH   = args.data_dir  / "doc_embeddings.npy"
-    _FAISS_PATH = args.index_dir / "faiss_index.bin"
+    normalize = (args.similarity == "cosine")
+    emb_path, faiss_path = cache_paths(
+        args.data_dir, args.index_dir, args.model, args.similarity
+    )
 
     if args.rebuild:
-        _EMB_PATH.unlink(missing_ok=True)
-        _FAISS_PATH.unlink(missing_ok=True)
+        emb_path.unlink(missing_ok=True)
+        faiss_path.unlink(missing_ok=True)
 
     print("Loading NFCorpus dataset ...")
     docs, topics, _ = load_dataset()
@@ -195,21 +257,23 @@ def main() -> None:
     model = SentenceTransformer(args.model)
 
     print("\nDocument encoding")
-    doc_embeddings = encode_documents(docs, model)
+    doc_embeddings = encode_documents(docs, model, args.model, normalize, emb_path)
 
     print("\nFAISS index")
-    faiss_index = build_faiss_index(doc_embeddings)
+    faiss_index = build_faiss_index(doc_embeddings, args.similarity, faiss_path)
 
     print("\nQuery encoding")
-    query_embeddings = encode_queries(topics, model)
+    query_embeddings = encode_queries(topics, model, normalize)
 
     print("\nRetrieval")
-    results = dense_retrieve(topics, query_embeddings, faiss_index, docnos, top_k=args.top_k)
+    results = dense_retrieve(
+        topics, query_embeddings, faiss_index, docnos, args.similarity, top_k=args.top_k
+    )
     print(f"  Total rows: {len(results):,}  "
           f"(avg {len(results)/len(topics):.0f} docs/query)")
 
-    out = args.results_dir / "s5_run.txt"
-    write_trec_run(results, out, run_name="S5-Dense")
+    out = args.results_dir / args.output
+    write_trec_run(results, out, run_name=args.run_name)
 
 
 if __name__ == "__main__":

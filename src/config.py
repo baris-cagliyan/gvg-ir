@@ -17,13 +17,13 @@ S2_INDEX_DIR = INDEX_DIR / "s2_index"
 DATASET_NAME = "irds:beir/nfcorpus/test"
 
 CROSS_ENCODER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
-BI_ENCODER_MODEL = "sentence-transformers/msmarco-distilbert-base-v3"
+BI_ENCODER_MODEL    = "pritamdeka/S-PubMedBert-MS-MARCO"
 
 TOP_K_RETRIEVE = 1000
-TOP_K_RERANK = 100
+TOP_K_RERANK   = 100
 
-RM3_FB_TERMS = 10
-RM3_FB_DOCS = 10
+RM3_FB_TERMS        = 10
+RM3_FB_DOCS         = 3
 RM3_ORIGINAL_WEIGHT = 0.5
 
 EVAL_METRICS = ["map", "ndcg_cut_10"]
